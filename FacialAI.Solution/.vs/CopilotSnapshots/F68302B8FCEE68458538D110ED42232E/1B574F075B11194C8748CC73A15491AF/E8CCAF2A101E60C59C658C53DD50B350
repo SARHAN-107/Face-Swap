@@ -1,0 +1,88 @@
+﻿using Microsoft.AspNetCore.Mvc;
+using FacialAI_Demo.Services;
+using CvPoint = OpenCvSharp.Point;
+
+namespace FacialAI_Demo.Controllers
+{
+    [ApiController]
+    [Route("api/[controller]")]
+    public class FaceSwapController : ControllerBase
+    {
+        private readonly FaceSwapService _faceSwapService;
+        private readonly ILogger<FaceSwapController> _logger;
+
+        public FaceSwapController(FaceSwapService faceSwapService, ILogger<FaceSwapController> logger)
+        {
+            _faceSwapService = faceSwapService;
+            _logger = logger;
+        }
+
+        [HttpPost("swap")]
+        public async Task<IActionResult> SwapFace(
+            [FromForm] IFormFile childImage, 
+            [FromForm] IFormFile templateImage, 
+            [FromForm] int? centerX = null, 
+            [FromForm] int? centerY = null,
+            [FromForm] double? headScale = null)
+        {
+            try
+            {
+                if (childImage == null || childImage.Length == 0)
+                {
+                    return BadRequest(new { errorCode = "NO_CHILD_IMAGE" });
+                }
+
+                if (templateImage == null || templateImage.Length == 0)
+                {
+                    return BadRequest(new { errorCode = "NO_TEMPLATE_IMAGE" });
+                }
+
+                // Read images
+                byte[] childImageBytes;
+                byte[] templateImageBytes;
+
+                using (var ms = new MemoryStream())
+                {
+                    await childImage.CopyToAsync(ms);
+                    childImageBytes = ms.ToArray();
+                }
+
+                using (var ms = new MemoryStream())
+                {
+                    await templateImage.CopyToAsync(ms);
+                    templateImageBytes = ms.ToArray();
+                }
+
+                // Set center point if provided
+                CvPoint? centerPoint = null;
+                if (centerX.HasValue && centerY.HasValue)
+                {
+                    centerPoint = new CvPoint(centerX.Value, centerY.Value);
+                }
+
+                // Set head scale (default 1.0)
+                var scale = headScale ?? 1.0;
+                if (scale < 0.3 || scale > 3.0)
+                {
+                    scale = 1.0; // Reset to default if out of range
+                }
+
+                // Perform head swap
+                var resultBytes = await _faceSwapService.SwapFaceAsync(childImageBytes, templateImageBytes, centerPoint, scale);
+
+                if (resultBytes == null)
+                {
+                    return BadRequest(new { errorCode = "FACE_SWAP_FAILED" });
+                }
+
+                // Return result image
+                return File(resultBytes, "image/png", "result.png");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error processing head swap request");
+                return StatusCode(500, new { errorCode = "SERVER_ERROR" });
+            }
+        }
+    }
+}
